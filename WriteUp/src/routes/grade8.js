@@ -33,7 +33,7 @@ const client = new Anthropic({
 
 async function callClaude(systemPrompt, userPrompt) {
   const response = await client.messages.create({
-    model: "claude-opus-4-5",
+    model: "claude-sonnet-5-5",
     max_tokens: 1024,
     system: systemPrompt,
     messages: [{ role: "user", content: userPrompt }]

@@ -1008,13 +1008,13 @@ async function analyzeWithMajorityVote(client, systemPrompt, messages, maxTokens
   // Run two analysis passes
   const [response1, response2] = await Promise.all([
     client.messages.create({
-      model: 'claude-opus-4-5',
+      model: 'claude-sonnet-5-5',
       max_tokens: maxTokens,
       system: systemPrompt,
       messages
     }),
     client.messages.create({
-      model: 'claude-opus-4-5',
+      model: 'claude-sonnet-5-5',
       max_tokens: maxTokens,
       system: systemPrompt,
       messages
@@ -1162,7 +1162,7 @@ async function processConversationTurn({
     }
   } else {
     const claudeResponse = await claudeClient.messages.create({
-      model: "claude-opus-4-5",
+      model: "claude-sonnet-5-5",
       max_tokens: 1024,
       system: promptData.system,
       messages: promptData.messages
