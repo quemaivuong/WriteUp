@@ -1040,25 +1040,41 @@ async function analyzeWithMajorityVote(client, systemPrompt, messages, maxTokens
   if (!parsed1) return parsed2
   if (!parsed2) return parsed1
 
-  // Merge — only keep errors that appear in BOTH passes
-  const errors1 = (parsed1.direct_feedback || []).map(e => e.error_type + '::' + e.surface)
-  const errors2 = (parsed2.direct_feedback || []).map(e => e.error_type + '::' + e.surface)
-  const agreedErrors = errors1.filter(e => errors2.includes(e))
+  // Merge — only keep errors that BOTH passes found.
+  // Two passes often describe the same error with slightly different
+  // wording (e.g. "they has" vs "they has many vitamins"), so items match
+  // when they share an error_type and their surfaces overlap.
+  const pass2Feedback = parsed2.direct_feedback || []
+  const pass2Questions = parsed2.socratic_questions || []
 
-  const questions1 = (parsed1.socratic_questions || []).map(q => q.error_type + '::' + q.surface)
-  const questions2 = (parsed2.socratic_questions || []).map(q => q.error_type + '::' + q.surface)
-  const agreedQuestions = questions1.filter(q => questions2.includes(q))
-
-  // Use pass 1 as base, filter to agreed errors only
   return {
     ...parsed1,
     direct_feedback: (parsed1.direct_feedback || []).filter(e =>
-      agreedErrors.includes(e.error_type + '::' + e.surface)
+      pass2Feedback.some(other => sameError(e, other))
     ),
     socratic_questions: (parsed1.socratic_questions || []).filter(q =>
-      agreedQuestions.includes(q.error_type + '::' + q.surface)
+      pass2Questions.some(other => sameError(q, other))
     )
   }
+}
+
+function normalizeSurface(text) {
+  return String(text || "").toLowerCase().replace(/[^a-z0-9\s']/g, " ").replace(/\s+/g, " ").trim()
+}
+
+function sameError(a, b) {
+  if (!a || !b || a.error_type !== b.error_type) return false
+  const sa = normalizeSurface(a.surface)
+  const sb = normalizeSurface(b.surface)
+  if (!sa || !sb) return false
+  if (sa.includes(sb) || sb.includes(sa)) return true
+  // Otherwise require at least half of the shorter surface's words in common
+  const wa = new Set(sa.split(" "))
+  const wb = new Set(sb.split(" "))
+  const [small, large] = wa.size <= wb.size ? [wa, wb] : [wb, wa]
+  let shared = 0
+  for (const w of small) if (large.has(w)) shared++
+  return shared / small.size >= 0.5
 }
 
 async function processConversationTurn({
