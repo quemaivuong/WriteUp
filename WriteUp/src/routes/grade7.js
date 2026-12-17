@@ -4,6 +4,7 @@
 // Three modes: descriptive, problemSolution, opinionAdvantages
 // ================================================================
 
+const { responseText } = require("../lib/responseText");
 const express = require("express");
 const Anthropic = require("@anthropic-ai/sdk");
 const { HttpsProxyAgent } = require("hpagent");
@@ -37,7 +38,7 @@ async function callClaude(systemPrompt, userPrompt) {
     system: systemPrompt,
     messages: [{ role: "user", content: userPrompt }]
   });
-  const raw = response.content[0].text
+  const raw = responseText(response)
     .trim()
     .replace(/^```json\s*/i, "")
     .replace(/^```\s*/i, "")

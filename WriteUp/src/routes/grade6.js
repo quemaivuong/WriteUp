@@ -4,6 +4,7 @@
 // Connects frontend requests to feedbackPrompt.js functions
 // and calls the Anthropic API
 // ================================================================
+const { responseText } = require("../lib/responseText");
 const express = require("express");
 const Anthropic = require("@anthropic-ai/sdk");
 const { HttpsProxyAgent } = require("hpagent");
@@ -36,7 +37,7 @@ async function callClaude(systemPrompt, userPrompt) {
     system: systemPrompt,
     messages: [{ role: "user", content: userPrompt }]
   });
-  const raw = response.content[0].text.trim().replace(/^```json\s*/i, "").replace(/```\s*$/, "").trim();
+  const raw = responseText(response).trim().replace(/^```json\s*/i, "").replace(/```\s*$/, "").trim();
   try {
     return JSON.parse(raw);
   } catch (e) {

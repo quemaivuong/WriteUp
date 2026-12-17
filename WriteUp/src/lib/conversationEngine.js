@@ -10,6 +10,7 @@
 //   Gallagher (2016) — hint framework
 // ================================================================
 
+const { responseText } = require("./responseText");
 const { supabase } = require("./supabase");
 const { getErrorEntry, getGradeBandKey } = require("./errorTaxonomy");
 const { processSessionPatterns } = require("./patternTracker");
@@ -1021,8 +1022,8 @@ async function analyzeWithMajorityVote(client, systemPrompt, messages, maxTokens
     })
   ])
 
-  const text1 = stripJsonFences(response1.content[0].text)
-  const text2 = stripJsonFences(response2.content[0].text)
+  const text1 = stripJsonFences(responseText(response1))
+  const text2 = stripJsonFences(responseText(response2))
 
   let parsed1, parsed2
   try { parsed1 = JSON.parse(text1) } catch { parsed1 = null }
@@ -1168,7 +1169,7 @@ async function processConversationTurn({
       messages: promptData.messages
     });
 
-    const raw = claudeResponse.content[0].text
+    const raw = responseText(claudeResponse)
       .trim()
       .replace(/^```json\s*/i, "")
       .replace(/^```\s*/i, "")
