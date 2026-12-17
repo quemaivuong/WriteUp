@@ -40,6 +40,23 @@ const mockSession = (data) => ({
   ...data
 });
 
+// In mock mode, keep sessions and turns in server memory so the dialogue
+// remembers earlier turns during a visit. Cleared when the server restarts.
+const MOCK_MAX_SESSIONS = 500;
+const mockSessions = new Map();
+const mockTurns = new Map();
+
+function rememberMockSession(session) {
+  mockSessions.set(session.id, session);
+  if (!mockTurns.has(session.id)) mockTurns.set(session.id, []);
+  while (mockSessions.size > MOCK_MAX_SESSIONS) {
+    const oldest = mockSessions.keys().next().value;
+    mockSessions.delete(oldest);
+    mockTurns.delete(oldest);
+  }
+  return session;
+}
+
 // ── TRACK ASSIGNMENT ─────────────────────────────────────────────
 // Determines which feedback track applies to each error type.
 // Grammar → direct (non-negotiable)
@@ -145,7 +162,7 @@ function formatHistoryForClaude(turns) {
 // ── SUPABASE OPERATIONS ───────────────────────────────────────────
 
 async function createSession(sessionData) {
-  if (MOCK_SUPABASE) return mockSession(sessionData);
+  if (MOCK_SUPABASE) return rememberMockSession(mockSession(sessionData));
   const { data, error } = await supabase
     .from("writing_sessions")
     .insert([{
@@ -167,7 +184,7 @@ async function createSession(sessionData) {
 }
 
 async function getSession(sessionId) {
-  if (MOCK_SUPABASE) return mockSession({ id: sessionId });
+  if (MOCK_SUPABASE) return mockSessions.get(sessionId) || rememberMockSession(mockSession({ id: sessionId }));
   const { data, error } = await supabase
     .from("writing_sessions")
     .select("*")
@@ -178,7 +195,11 @@ async function getSession(sessionId) {
 }
 
 async function updateSession(sessionId, updates) {
-  if (MOCK_SUPABASE) return { id: sessionId, ...updates };
+  if (MOCK_SUPABASE) {
+    const updated = { ...(mockSessions.get(sessionId) || { id: sessionId }), ...updates };
+    mockSessions.set(sessionId, updated);
+    return updated;
+  }
   const { data, error } = await supabase
     .from("writing_sessions")
     .update(updates)
@@ -190,7 +211,7 @@ async function updateSession(sessionId, updates) {
 }
 
 async function getConversationHistory(sessionId) {
-  if (MOCK_SUPABASE) return [];
+  if (MOCK_SUPABASE) return [...(mockTurns.get(sessionId) || [])];
   const { data, error } = await supabase
     .from("conversation_turns")
     .select("*")
@@ -202,8 +223,13 @@ async function getConversationHistory(sessionId) {
 
 async function saveTurn(sessionId, turnNumber, role, turnType, content, extras = {}) {
   if (MOCK_SUPABASE) {
-    return { id: `mock_turn_${turnNumber}`, session_id: sessionId,
-             turn_number: turnNumber, role, turn_type: turnType, content };
+    const turn = { id: `mock_turn_${turnNumber}`, session_id: sessionId,
+             turn_number: turnNumber, role, turn_type: turnType, content,
+             errors_addressed: extras.errorsAddressed || [],
+             response_track: extras.responseTrack || null };
+    if (!mockTurns.has(sessionId)) mockTurns.set(sessionId, []);
+    mockTurns.get(sessionId).push(turn);
+    return turn;
   }
   const { data, error } = await supabase
     .from("conversation_turns")
@@ -1112,7 +1138,15 @@ async function processConversationTurn({
   const history = await getConversationHistory(session.id);
   const turnNumber = history.length + 1;
 
-  const turnType = detectTurnType(studentMessage, history);
+  let turnType = detectTurnType(studentMessage, history);
+
+  // A focus button ("I want feedback on: grammar") asks for the focused
+  // feedback described in the initial-feedback prompt, so route it there
+  // with the chosen focus, whatever the stored history looks like.
+  if (studentMessage.startsWith("I want feedback on:")) {
+    turnType = "initial_feedback";
+    feedbackFocus = studentMessage.trim();
+  }
 
   await saveTurn(
     session.id, turnNumber, "student", turnType,
