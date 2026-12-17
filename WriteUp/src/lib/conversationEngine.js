@@ -997,15 +997,20 @@ Respond ONLY with valid JSON:
 // prompt-builder output.
 
 function stripJsonFences(text) {
-  return text
+  const cleaned = text
     .trim()
     .replace(/^```json\s*/i, "")
     .replace(/^```\s*/i, "")
     .replace(/```\s*$/i, "")
     .trim();
+  // Newer models sometimes add a sentence before or after the JSON:
+  // keep only the outermost {...} object.
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  return start !== -1 && end > start ? cleaned.slice(start, end + 1) : cleaned;
 }
 
-async function analyzeWithMajorityVote(client, systemPrompt, messages, maxTokens = 1000) {
+async function analyzeWithMajorityVote(client, systemPrompt, messages, maxTokens = 4096) {
   // Run two analysis passes
   const [response1, response2] = await Promise.all([
     client.messages.create({
@@ -1028,6 +1033,8 @@ async function analyzeWithMajorityVote(client, systemPrompt, messages, maxTokens
   let parsed1, parsed2
   try { parsed1 = JSON.parse(text1) } catch { parsed1 = null }
   try { parsed2 = JSON.parse(text2) } catch { parsed2 = null }
+  if (!parsed1) console.error("Analysis pass 1 not JSON (stop_reason=" + response1.stop_reason + "):", text1.slice(0, 500))
+  if (!parsed2) console.error("Analysis pass 2 not JSON (stop_reason=" + response2.stop_reason + "):", text2.slice(0, 500))
 
   if (!parsed1 && !parsed2) throw new Error('Both analysis passes failed to return valid JSON')
   if (!parsed1) return parsed2
@@ -1154,7 +1161,7 @@ async function processConversationTurn({
   if (useMajorityVote) {
     try {
       parsed = await analyzeWithMajorityVote(
-        claudeClient, promptData.system, promptData.messages, 1024
+        claudeClient, promptData.system, promptData.messages, 4096
       );
       console.log('PARSED RESPONSE (majority vote):', JSON.stringify(parsed, null, 2));
     } catch (e) {
@@ -1164,23 +1171,18 @@ async function processConversationTurn({
   } else {
     const claudeResponse = await claudeClient.messages.create({
       model: "claude-sonnet-5-5",
-      max_tokens: 1024,
+      max_tokens: 4096,
       system: promptData.system,
       messages: promptData.messages
     });
 
-    const raw = responseText(claudeResponse)
-      .trim()
-      .replace(/^```json\s*/i, "")
-      .replace(/^```\s*/i, "")
-      .replace(/```\s*$/i, "")
-      .trim();
+    const raw = stripJsonFences(responseText(claudeResponse));
 
     try {
       parsed = JSON.parse(raw);
       console.log('PARSED RESPONSE:', JSON.stringify(parsed, null, 2));
     } catch (e) {
-      console.error("Claude response was not valid JSON:", raw);
+      console.error("Claude response was not valid JSON (stop_reason=" + claudeResponse.stop_reason + "):", raw.slice(0, 500));
       throw new Error("Invalid response format from Claude");
     }
   }
